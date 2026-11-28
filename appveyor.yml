@@ -31,8 +31,18 @@ install:
       $env:Path = "$jdkHome\bin;$env:Path"
       Set-AppveyorBuildVariable -Name "JAVA_HOME" -Value $jdkHome
       Set-AppveyorBuildVariable -Name "PATH" -Value $env:Path
-      & "$jdkHome\bin\java.exe" -version
-      if ($LASTEXITCODE -ne 0) { throw "Java 17 no pudo ejecutarse." }
+
+      # java -version escribe en stderr; PowerShell 5 puede tratarlo como error.
+      # Desactivar Stop solo durante esta llamada y validar el código de salida real.
+      $previousErrorActionPreference = $ErrorActionPreference
+      $ErrorActionPreference = "Continue"
+      $javaOutput = & "$jdkHome\bin\java.exe" -version 2>&1
+      $javaExitCode = $LASTEXITCODE
+      $ErrorActionPreference = $previousErrorActionPreference
+      $javaOutput | ForEach-Object { Write-Host $_ }
+      if ($javaExitCode -ne 0) {
+        throw "Java 17 no pudo ejecutarse (código $javaExitCode)."
+      }
 
       # Preparar Android SDK 34 si todavía no está instalado.
       $sdkManager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
