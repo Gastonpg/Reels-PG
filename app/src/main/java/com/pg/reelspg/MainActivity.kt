@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         }
         playerView = PlayerView(this).apply {
             useController = false
+            useTextureView = true
             setShutterBackgroundColor(Color.rgb(9, 9, 12))
             setBackgroundColor(Color.rgb(9, 9, 12))
         }
@@ -338,10 +339,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        exoPlayer?.pause()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         if (::playerView.isInitialized) playerView.player = null
         exoPlayer?.release()
         exoPlayer = null
-        super.onStop()
+        super.onDestroy()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
