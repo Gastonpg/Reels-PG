@@ -127,36 +127,50 @@ install:
       }
       '@ | Set-Content -Encoding UTF8 "app\src\main\java\com\pg\reelspg\MainActivity.kt"
 
-      # Select a Java 17 JDK (preferred) or Java 11 JDK before invoking Gradle.
+      # Find java.exe recursively; prefer Java 17, then Java 11.
       $jdkRoots = @(
         "C:\Program Files\Java",
         "C:\Program Files\Eclipse Adoptium",
         "C:\Program Files\Microsoft"
       )
-      $jdkCandidates = @()
+
+      $javaCandidates = @()
       foreach ($rootPath in $jdkRoots) {
         if (Test-Path $rootPath) {
-          $jdkCandidates += Get-ChildItem -Path $rootPath -Directory -ErrorAction SilentlyContinue |
-            Where-Object {
-              (Test-Path (Join-Path $_.FullName "bin\java.exe")) -and
-              ($_.Name -match "(?i)(jdk[-_]?17|17[-_]?jdk|jdk[-_]?11|11[-_]?jdk)")
+          $javaCandidates += Get-ChildItem -Path $rootPath -Filter "java.exe" -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -ieq "bin" } |
+            ForEach-Object {
+              [PSCustomObject]@{
+                JavaPath = $_.FullName
+                JavaHome = $_.Directory.Parent.FullName
+              }
             }
         }
       }
 
-      $selectedJdk = $jdkCandidates |
-        Sort-Object @{ Expression = { if ($_.Name -match "(?i)17") { 0 } else { 1 } } }, FullName |
-        Select-Object -First 1
-
-      if (-not $selectedJdk) {
-        throw "No JDK 17 or JDK 11 installation found in the standard Java, Eclipse Adoptium, or Microsoft directories."
+      $selectedJava = $null
+      foreach ($versionPattern in @("(?i)(^|[^0-9])17([^0-9]|$)|jdk[^\\]*17", "(?i)(^|[^0-9])11([^0-9]|$)|jdk[^\\]*11")) {
+        $selectedJava = $javaCandidates |
+          Where-Object {
+            $_.JavaHome -match $versionPattern -and
+            (Test-Path (Join-Path $_.JavaHome "bin\java.exe"))
+          } |
+          Sort-Object JavaHome |
+          Select-Object -First 1
+        if ($selectedJava) { break }
       }
 
-      $env:JAVA_HOME = $selectedJdk.FullName
+      if (-not $selectedJava) {
+        throw "No valid Java 17 or Java 11 installation with bin\java.exe was found in the configured JDK roots."
+      }
+
+      $env:JAVA_HOME = $selectedJava.JavaHome
       $env:Path = "$(Join-Path $env:JAVA_HOME 'bin');$env:Path"
       Write-Host "Using JAVA_HOME=$env:JAVA_HOME"
-      cmd /c "\`"$(Join-Path $env:JAVA_HOME 'bin\java.exe')\`" -version 2>&1"
-      if ($LASTEXITCODE -ne 0) { throw "java -version failed for $env:JAVA_HOME" }
+      $javaExe = Join-Path $env:JAVA_HOME "bin\java.exe"
+      if (-not (Test-Path $javaExe)) { throw "Java executable not found: $javaExe" }
+      cmd.exe /d /c ('"' + $javaExe + '" -version 2>&1')
+      if ($LASTEXITCODE -ne 0) { throw "java -version returned exit code $LASTEXITCODE for $env:JAVA_HOME" }
 
       if (!(Test-Path "gradlew.bat")) {
         $gradleZip = "$env:TEMP\gradle-8.7-bin.zip"
