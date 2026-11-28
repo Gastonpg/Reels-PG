@@ -127,6 +127,37 @@ install:
       }
       '@ | Set-Content -Encoding UTF8 "app\src\main\java\com\pg\reelspg\MainActivity.kt"
 
+      # Select a Java 17 JDK (preferred) or Java 11 JDK before invoking Gradle.
+      $jdkRoots = @(
+        "C:\Program Files\Java",
+        "C:\Program Files\Eclipse Adoptium",
+        "C:\Program Files\Microsoft"
+      )
+      $jdkCandidates = @()
+      foreach ($rootPath in $jdkRoots) {
+        if (Test-Path $rootPath) {
+          $jdkCandidates += Get-ChildItem -Path $rootPath -Directory -ErrorAction SilentlyContinue |
+            Where-Object {
+              (Test-Path (Join-Path $_.FullName "bin\java.exe")) -and
+              ($_.Name -match "(?i)(jdk[-_]?17|17[-_]?jdk|jdk[-_]?11|11[-_]?jdk)")
+            }
+        }
+      }
+
+      $selectedJdk = $jdkCandidates |
+        Sort-Object @{ Expression = { if ($_.Name -match "(?i)17") { 0 } else { 1 } } }, FullName |
+        Select-Object -First 1
+
+      if (-not $selectedJdk) {
+        throw "No JDK 17 or JDK 11 installation found in the standard Java, Eclipse Adoptium, or Microsoft directories."
+      }
+
+      $env:JAVA_HOME = $selectedJdk.FullName
+      $env:Path = "$(Join-Path $env:JAVA_HOME 'bin');$env:Path"
+      Write-Host "Using JAVA_HOME=$env:JAVA_HOME"
+      & (Join-Path $env:JAVA_HOME "bin\java.exe") -version
+      if ($LASTEXITCODE -ne 0) { throw "java -version failed for $env:JAVA_HOME" }
+
       if (!(Test-Path "gradlew.bat")) {
         $gradleZip = "$env:TEMP\gradle-8.7-bin.zip"
         Invoke-WebRequest -Uri "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -OutFile $gradleZip
